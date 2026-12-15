@@ -16,6 +16,7 @@
 <section>
 <label>処理<select id="mode">
 <option value="pdf">結合・ページ編集・画像をPDFに変換</option>
+<option value="docx">PDF → Word（.docx）</option><option value="pptx">PDF → PowerPoint（.pptx）</option>
 <option value="split">分割してZIPに保存</option>
 <option value="text">文字抽出（TXT）</option>
 <option value="ocr">日本語・英語のOCR（TXT）</option>
@@ -24,6 +25,8 @@
 <option value="compress">画像化して圧縮</option>
 <option value="lock">パスワードを設定</option>
 </select></label>
+<div data-for="docx pptx"><label>変換モード<select id="priority"><option value="look">見た目優先</option><option value="edit">編集優先</option></select></label>
+<p id="explain"></p></div>
 <label>対象ページ<input type="text" id="range" placeholder="空欄で全ページ。例 1,3-5"></label>
 <small>画面の左端の番号で指定します。分割では「1-3,4-6」で2ファイル、空欄で1ページずつ出力します。</small>
 <label data-for="png jpeg compress">解像度<select id="dpi"><option>96</option><option selected>150</option><option>300</option></select>dpi</label>
@@ -347,12 +350,19 @@ async function makePDF(items,mode){
  }
  return new Blob([bytes],{type:'application/pdf'})
 }
-async function extractImages(item,results,prefix){
+async function extractImages(item,results,prefix,view){
  const page=await item.src.reader.getPage(item.n)
  const ops=await page.getOperatorList()
- const {OPS}=pdfjs
+ const {OPS,Util}=pdfjs
+ let matrix=view?.transform
+ const stack=[]
  for(let i=0;i<ops.fnArray.length;i++){
   const op=ops.fnArray[i]
+  if(view){
+   if(op===OPS.save)stack.push(matrix)
+   if(op===OPS.restore)matrix=stack.pop()||view.transform
+   if(op===OPS.transform)matrix=Util.transform(matrix,ops.argsArray[i])
+  }
   if(![OPS.paintImageXObject,OPS.paintInlineImageXObject,OPS.paintImageXObjectRepeat].includes(op))continue
   const arg=ops.argsArray[i][0]
   const image=typeof arg==='string'?await new Promise(resolve=>(arg.startsWith('g_')?page.commonObjs:page.objs).get(arg,resolve)):arg
@@ -376,6 +386,20 @@ async function extractImages(item,results,prefix){
    }
    ctx.putImageData(data,0,0)
   }
+  if(view){
+   const [a,b,d,e,x,y]=matrix
+   const w=Math.abs(a)+Math.abs(d),h=Math.abs(b)+Math.abs(e)
+   if(w&&h){
+    const oriented=canvas(b?c.height:c.width,b?c.width:c.height)
+    const ctx=oriented.getContext('2d')
+    const left=Math.min(0,a)+Math.min(0,d),top=Math.min(0,b)+Math.min(0,e)
+    ctx.scale(oriented.width/w,oriented.height/h)
+    ctx.transform(a,b,-d,-e,d-left,e-top)
+    ctx.drawImage(c,0,0,1,1)
+    results.push({data:oriented.toDataURL(),x:x+left,y:y+top,w,h})
+   }
+   continue
+  }
   results.push([prefix+'_'+i+'.png',await encode(c)])
  }
 }
@@ -395,6 +419,103 @@ async function textFor(item,mode){
  const content=await page.getTextContent()
  return content.items.map(t=>(t.str||'')+(t.hasEOL?'\n':'')).join('')
 }
+async function officePage(item,editable){
+ const page=await item.src.reader.getPage(item.n)
+ const view=page.getViewport({scale:1,rotation:(page.rotate+item.turn)%360})
+ const parts=[]
+ if(editable){
+  const content=await page.getTextContent()
+  for(const t of content.items){
+   if(!t.str?.trim())continue
+   const [a,b,c,d,x,y]=pdfjs.Util.transform(view.transform,t.transform)
+   const size=Math.hypot(c,d)||12
+   parts.push({text:t.str,size,x,y:y-size*.9,w:t.width,h:size*1.2,angle:Math.atan2(b,a)*180/Math.PI})
+  }
+ }
+ if(!parts.length){
+  const image=await raster(item,2)
+  parts.push({data:image.toDataURL('image/png'),x:0,y:0,w:view.width,h:view.height})
+ }else{
+  const images=[]
+  await extractImages(item,images,'',view)
+  parts.unshift(...images)
+  if(item.ink)parts.push({data:item.ink.toDataURL(),x:0,y:0,w:view.width,h:view.height})
+ }
+ return {width:view.width,height:view.height,parts}
+}
+function wordSection({width,height,parts},editable){
+ const {Paragraph,ImageRun,TextRun}=docx
+ const flow=editable&&parts.some(p=>p.text)
+ const margin=flow?540:0
+ const children=[]
+ for(const part of parts){
+  if(part.text){
+   children.push(new Paragraph({spacing:{before:0,after:0},children:[
+    new TextRun({text:part.text,size:Math.round(Math.min(48,Math.max(8,part.size))*2)})
+   ]}))
+  }else{
+   const scale=flow?Math.min(1,(width-54)/part.w,(height-60)/part.h):1
+   const image=new ImageRun({
+    data:part.data,
+    transformation:{width:part.w*scale*4/3,height:part.h*scale*4/3},
+    ...(!flow?{floating:{horizontalPosition:{relative:'page',offset:0},verticalPosition:{relative:'page',offset:0},behindDocument:true}}:{})
+   })
+   children.push(new Paragraph({children:[image]}))
+  }
+ }
+ return {properties:{page:{size:{width:Math.round(width*20),height:Math.round(height*20)},
+  margin:{top:margin,bottom:margin,left:margin,right:margin,header:0,footer:0,gutter:0}}},children}
+}
+function addSlide(deck,page,box){
+ const slide=deck.addSlide()
+ const scale=Math.min(box.w/page.width,box.h/page.height)
+ const left=(box.w-page.width*scale)/2,top=(box.h-page.height*scale)/2
+ for(const p of page.parts){
+  const rect={x:left+p.x*scale,y:top+p.y*scale,w:p.w*scale,h:p.h*scale}
+  if(p.data)slide.addImage({...rect,data:p.data})
+  else{
+   const rotate=(p.angle+360)%360
+   const fontSize=Math.max(1,p.size*scale*72)
+   rect.w=Math.max(rect.w*1.08,fontSize/72)
+   if(rotate===90||rotate===270){
+    const sign=rotate===90?1:-1
+    rect.x+=(-rect.w-sign*rect.h)/2+sign*rect.h*.75
+    rect.y+=(sign*rect.w-rect.h)/2+rect.h*.75
+   }else if(rotate===180){
+    rect.x-=rect.w
+    rect.y+=rect.h*.5
+   }
+   slide.addText(p.text,{...rect,rotate,fontSize,margin:0,wrap:false,align:'left',valign:'middle'})
+  }
+ }
+}
+async function office(items,mode,name){
+ const editable=$('priority').value==='edit'
+ const word=mode==='docx'
+ if(word&&!window.docx)await script('docx@8.5.0/build/index.umd.js')
+ if(!word&&typeof PptxGenJS==='undefined')await script('pptxgenjs@3.12.0/dist/pptxgen.bundle.js')
+ const sections=[],deck=word?null:new PptxGenJS()
+ let box,scans=0
+ for(const [i,item] of items.entries()){
+  message('変換中 '+(i+1)+' / '+items.length)
+  const page=await officePage(item,editable)
+  if(editable&&!page.parts.some(p=>p.text))scans++
+  if(word)sections.push(wordSection(page,editable))
+  else{
+   if(!box){
+    const scale=12/Math.max(page.width,page.height)
+    box={w:page.width*scale,h:page.height*scale}
+    deck.defineLayout({name:'PDF',width:box.w,height:box.h})
+    deck.layout='PDF'
+   }
+   addSlide(deck,page,box)
+  }
+ }
+ const blob=word?await docx.Packer.toBlob(new docx.Document({sections})):await deck.write({outputType:'blob'})
+ output(new Blob([blob],{type:'application/vnd.openxmlformats-officedocument.'+(word?'wordprocessingml.document':'presentationml.presentation')}),name+'.'+mode)
+ if(scans)message('完了　文字を取得できなかった'+scans+'ページは画像として保存しました。')
+}
+
 async function run(){
  reset()
  const mode=$('mode').value
@@ -403,6 +524,7 @@ async function run(){
  const name=$('name').value.trim().replace(/[\\/:*?"<>|]/g,'_').replace(/\.(pdf|txt|zip|png|jpg)$/i,'')||'ngtSC'
  const results=[],texts=[]
  message('処理中…')
+ if(mode==='docx'||mode==='pptx')return office(items,mode,name)
  if(['pdf','lock','compress'].includes(mode))return output(await makePDF(items,mode),name+'.pdf')
  const jobs=mode==='split'?range:items
  for(const [i,item] of jobs.entries()){
@@ -434,7 +556,13 @@ $('run').onclick=()=>busy(async()=>{
 })
 $('removeLogo').onclick=()=>{$('logo').value='';reset()}
 $('panel').oninput=reset
+function explain(){
+ const target=$('mode').value==='docx'?'Wordの本文':'スライド上のテキストボックス'
+ $('explain').textContent=$('priority').value==='look'?'各ページを画像にして配置します。文字は直接編集できません。':'文字を'+target+'に変換します。配置や書式、図形は変わる場合があります。文字のないページは画像になります。'
+}
+$('priority').onchange=explain
 function options(){
+ explain()
  document.querySelectorAll('[data-for]').forEach(node=>node.hidden=!node.dataset.for.split(' ').includes($('mode').value))
 }
 $('mode').onchange=options
