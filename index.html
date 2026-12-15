@@ -2,33 +2,149 @@
 <html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ngtSC_PDFeditor</title>
 <style>
-*{box-sizing:border-box}body{margin:auto;max-width:960px;background:#f4f6fa;color:#162843;font:16px system-ui;padding:16px}h1{font-size:24px}button,input,select,textarea,a{font:inherit;max-width:100%;min-width:0;border:1px solid #c8d2de;border-radius:8px;background:white;color:inherit;padding:10px;min-height:44px}button,a,select{cursor:pointer}button:disabled{opacity:.48}.primary,a{color:white;background:#125aab;border:0;text-decoration:none}main,section{display:grid;gap:12px}section{padding:16px;background:white;border-radius:12px}nav,label,article{display:flex;gap:6px;align-items:center;flex-wrap:wrap}article{border-bottom:1px solid #ddd;padding:8px 0}span{flex:1;min-width:108px;overflow-wrap:anywhere}small,p{color:#52627a;margin:0;overflow-wrap:anywhere}article canvas{width:52px;max-height:80px;object-fit:contain}textarea{width:100%;height:220px}dialog{width:min(95vw,750px);border:0;border-radius:12px}#ink{display:block;max-width:100%;max-height:65vh;touch-action:none;margin:10px auto}input[type=number]{width:86px}input[type=text]{flex:1}fieldset{border:0;padding:0;margin:0;min-width:0}#status{font-weight:bold;color:#164478}[hidden]{display:none!important}button:hover{outline:2px solid #88b7dd}
+*{box-sizing:border-box}
+:root{--line:#d6d9de;--accent:#b92c30;--muted:#5c6471;--bar:58px}
+body{margin:0;color:#21252b;font:14px/1.55 "Segoe UI","Yu Gothic UI",system-ui,sans-serif;background:#eef0f3}
+fieldset{border:none;padding:0;margin:0;min-width:0}
+button,input,select,a,textarea{font:inherit;color:inherit;min-width:0;max-width:100%;background:white;border:1px solid #bcc1ca;border-radius:5px;padding:8px 11px;min-height:38px}
+button,a,select,summary{cursor:pointer;touch-action:manipulation}
+button,a{display:inline-flex;align-items:center;justify-content:center;gap:5px;text-decoration:none;font-weight:500}
+button:hover:enabled,a:hover,summary:hover{background:#f1f3f5}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid #3577cf;outline-offset:2px}
+.primary,#save{background:var(--accent);border-color:var(--accent);color:white;font-weight:600}
+.primary:hover:enabled,#save:hover{background:#992226}
+header,nav,footer,.tools{display:flex;align-items:center;gap:8px}
+header{height:var(--bar);background:white;padding:0 20px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}
+h1,h2{margin:0;font-size:17px;letter-spacing:-.3px}
+h1{display:flex;align-items:center;gap:10px;font-family:Arial,sans-serif;font-size:19px}
+.logo{background:var(--accent);color:white;font:bold 11px/39px Arial;width:29px;height:34px;text-align:center;clip-path:polygon(0 0,70% 0,100% 25%,100% 100%,0 100%);border-radius:2px}
+header small,#clear{margin-left:auto}
+main{display:grid;grid-template-columns:minmax(0,1fr) 354px;min-height:calc(100dvh - var(--bar))}
+#workspace{min-width:0;padding:0 24px 48px}
+.tools{padding:14px 0;position:sticky;top:var(--bar);background:#eef0f3;z-index:2;flex-wrap:wrap}
+.tools button:not(#add){background:transparent;border:1px solid transparent;padding:6px 8px}
+.tools button:hover:enabled:not(#add){border-color:#c8cbd0;background:white}
+#clear,article button:last-child{color:var(--accent)}
+small,p{color:var(--muted);font-size:13px;overflow-wrap:anywhere;margin:0}
+#empty{display:grid;place-content:center;justify-items:center;text-align:center;gap:14px;min-height:clamp(290px,58vh,620px);border:2px dashed #b8bdc6;background:#fafbfc;border-radius:6px;padding:16px}
+#empty button{padding:12px 26px;font-size:16px}
+#empty strong{font-size:18px}
+.sheet{height:61px;width:48px;background:#fff;border:2px solid #939ba8;border-radius:4px;box-shadow:-6px 6px white,-8px 8px #abb2bd;display:grid;place-items:center;color:var(--accent);font-size:31px;margin-bottom:9px}
+#workspace.drag{outline:3px dashed var(--accent);outline-offset:-6px}
+summary{font-weight:600;padding:10px 0}
+#info p{padding:4px 0}
+#pages{background:white;border-radius:5px}
+article{display:grid;grid-template-columns:30px 72px minmax(80px,1fr) auto;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:12px;scroll-margin:145px 0 90px}
+article.over{box-shadow:inset 0 3px var(--accent)}
+article b{color:var(--muted);font-weight:500;text-align:center}
+article canvas{width:72px;height:94px;object-fit:contain;border:1px solid var(--line);cursor:zoom-in}
+article span{overflow-wrap:anywhere;font-weight:600}
+article small{display:block;font-weight:400;margin-top:4px}
+article nav{gap:4px}
+article button{padding:6px 9px;min-width:36px}
+article button:nth-child(-n+2){font-size:18px}
+aside{background:white;border-left:1px solid var(--line);position:sticky;top:var(--bar);max-height:calc(100dvh - var(--bar));overflow:auto;align-self:start;min-height:calc(100dvh - var(--bar));padding:22px}
+aside h2{padding-bottom:12px;border-bottom:1px solid var(--line)}
+label{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:15px 0 5px;font-weight:600}
+label input,label select{font-weight:400}
+label>select:first-child,label input:is([type=text],[type=password],[type=file]){width:100%}
+label>select:first-child#dpi{width:auto}
+input[type=number]{width:74px}
+input[type=checkbox]{accent-color:var(--accent);width:18px;min-height:18px;margin:0}
+aside details{margin-top:16px;border-block:1px solid var(--line);padding:3px 0}
+aside details[open]{padding-bottom:14px}
+aside details label{font-size:13px}
+aside details select{max-width:110px}
+#run,#save{width:100%;min-height:45px;font-size:15px}
+#run{margin-top:14px}
+#results{display:grid;gap:8px;margin-top:10px}
+#results nav,dialog nav{flex-wrap:wrap}
+#results nav>*{flex:auto}
+#save{flex-basis:100%!important}
+#status{font-weight:600;color:#31485a}
+#status:empty,#results nav:empty,.mobile,footer,[hidden]{display:none!important}
+textarea{width:100%;height:200px}
+dialog{width:min(96vw,850px);max-height:95dvh;border:none;border-radius:7px;padding:14px}
+dialog::backdrop{background:#141820a8}
+#ink{display:block;max-width:100%;max-height:62dvh;touch-action:none;margin:12px auto;border:1px solid var(--line)}
+#note{flex:1;min-width:130px}
+#cancel{margin-left:auto}
+#color{padding:3px;width:44px}
+@media(max-width:1050px){
+article{grid-template-columns:22px 68px 1fr;gap:8px}
+article canvas{grid-row:span 2;width:68px}
+article b{grid-row:span 2}
+article nav{grid-column:3;flex-wrap:wrap}
+#workspace{padding-inline:12px}
+}
+@media(max-width:800px){
+:root{--bar:50px}
+header{padding:0 13px}h1{font-size:17px}.logo{transform:scale(.83)}
+header small,.desktop{display:none}
+main{display:block;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+body:not(.settings) aside,body.settings #workspace{display:none}
+aside{position:static;min-height:0;max-height:none;padding:16px;border:0}
+body.settings{background:white}
+button,input,select,a{min-height:44px}input,select,textarea{font-size:16px}
+.tools{padding:8px 0;gap:3px}
+.tools button:not(#add){font-size:13px;padding-inline:5px}
+#add{padding:6px 10px}
+#workspace{padding-inline:10px}
+#empty{min-height:48dvh}
+article{padding:10px 6px;grid-template-columns:18px 60px minmax(0,1fr);gap:7px}
+article canvas{width:60px;height:84px}
+article nav{grid-column:1/-1;flex-wrap:nowrap;gap:5px}
+article b,article canvas{grid-row:auto}
+article button{flex:auto;padding:6px;min-width:34px}
+@media(max-width:360px){article button{font-size:13px;padding:3px}}
+footer{display:flex!important;position:fixed;z-index:4;background:white;bottom:0;left:0;right:0;padding:9px 12px calc(9px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+footer button{flex:1;border:none;border-radius:0;border-top:3px solid transparent;color:#565e69}
+footer button[aria-current=page]{border-color:var(--accent);color:var(--accent);font-weight:bold}
+footer{padding-top:0}
+#mobileStatus{color:#353e47}
+aside #run{scroll-margin-bottom:100px}
+#mobileStatus{position:fixed;bottom:calc(64px + env(safe-area-inset-bottom));background:white;padding:8px 14px;left:0;right:0;color:#863131;z-index:3;max-height:20vh;overflow:auto}
+#mobileStatus:empty,body.settings #mobileStatus{display:none}
+#results{scroll-margin-bottom:95px}
+}
+
+@media(min-width:801px){#mobileStatus{display:none}}
 </style>
-<h1>ngtSC_PDFeditor</h1>
+<header><h1><i class="logo" aria-hidden="true">PDF</i>ngtSC_PDFeditor</h1><small>ファイルは端末内で処理されます</small></header>
 <fieldset disabled id="panel"><main>
-<section>
+<section id="workspace">
 <input type="file" multiple id="files" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" hidden>
-<nav><button class="primary" id="add">＋ PDF・画像を追加</button><button id="undo">元に戻す</button><button id="redo">やり直す</button><button id="clear">全解除</button></nav>
-<small>PDF・JPEG・PNGを端末内で処理します。機能の読み込みには通信が必要です。</small>
+<nav class="tools">
+<button id="add">＋ 追加</button>
+<button id="undo" title="元に戻す (Ctrl+Z)">↶ 戻す</button>
+<button id="redo" title="やり直す (Ctrl+Y)">↷ やり直す</button>
+<button id="clear">全削除</button>
+</nav>
+<div id="empty"><div class="sheet" aria-hidden="true">＋</div>
+<strong class="desktop">ここにファイルをドロップ</strong>
+<button id="pick" class="primary">ファイルを選択</button>
+<small>PDF・JPEG・PNG（複数選択可）</small></div>
 <details><summary id="count">0 ページ</summary><div id="info"></div></details>
 <div id="pages"></div>
 </section>
-<section>
-<label>処理<select id="mode">
-<option value="pdf">結合・ページ編集・画像をPDFに変換</option>
-<option value="docx">PDF → Word（.docx）</option><option value="pptx">PDF → PowerPoint（.pptx）</option>
+<aside>
+<h2>出力設定</h2>
+<label>操作<select id="mode">
+<option value="pdf">PDFを作成（結合・編集）</option>
 <option value="split">分割してZIPに保存</option>
+<optgroup label="Officeに変換"><option value="docx">PDF → Word（.docx）</option><option value="pptx">PDF → PowerPoint（.pptx）</option></optgroup><optgroup label="文字の取り出し">
 <option value="text">文字抽出（TXT）</option>
 <option value="ocr">日本語・英語のOCR（TXT）</option>
-<option value="png">PNGに変換</option><option value="jpeg">JPEGに変換</option>
+</optgroup><optgroup label="画像"><option value="png">PNGに変換</option><option value="jpeg">JPEGに変換</option>
 <option value="images">埋め込み画像を抽出（PNG）</option>
-<option value="compress">画像化して圧縮</option>
-<option value="lock">パスワードを設定</option>
+</optgroup><optgroup label="PDFの圧縮・保護"><option value="compress">画像化して圧縮</option>
+<option value="lock">パスワードを設定</option></optgroup>
 </select></label>
 <div data-for="docx pptx"><label>変換モード<select id="priority"><option value="look">見た目優先</option><option value="edit">編集優先</option></select></label>
 <p id="explain"></p></div>
-<label>対象ページ<input type="text" id="range" placeholder="空欄で全ページ。例 1,3-5"></label>
-<small>画面の左端の番号で指定します。分割では「1-3,4-6」で2ファイル、空欄で1ページずつ出力します。</small>
+<label>対象ページ<button id="all" style="margin-left:auto;min-height:30px;padding:3px 9px;font-size:13px">すべて</button><input type="text" id="range" placeholder="すべてのページ"></label>
+<small>例　1,3-5（1ページ目と3〜5ページ目）</small><small data-for="split">分割では「1-3,4-6」で2ファイル、空欄で1ページずつ出力します。</small>
 <label data-for="png jpeg compress">解像度<select id="dpi"><option>96</option><option selected>150</option><option>300</option></select>dpi</label>
 <label data-for="jpeg compress">JPEG画質<input type="number" id="quality" value="75" min="10" max="100">%</label>
 <p data-for="compress">文字も画像になり、検索できなくなります。元より大きくなる場合があります。</p>
@@ -44,17 +160,23 @@
 <label>画像透かし<input id="logo" type="file" accept="image/png,image/jpeg"></label><button id="removeLogo">画像を外す</button>
 </details>
 <label>保存名<input type="text" id="name" value="ngtSC"></label>
-<button class="primary" id="run">実行</button>
-</section></main></fieldset>
-<section><p role="status" id="status">読み込み中…</p><textarea hidden id="txt" readonly></textarea>
+<p id="noPages">ページ一覧からファイルを追加してください。</p><button class="primary" id="run">実行</button>
+<section id="results"><p role="status" id="status">読み込み中…</p><textarea hidden id="txt" readonly></textarea>
 <nav><a hidden id="save">保存</a><button hidden id="share">共有・ファイルに保存</button><a hidden id="preview" target="_blank" rel="noopener">PDFを開く</a></nav></section>
+</aside></main>
+<p id="mobileStatus">読み込み中…</p>
+<footer><button id="pagesTab" aria-current="page">ページ</button><button id="settingsTab">出力設定・保存</button></footer>
+</fieldset>
 <dialog id="editor"><nav><select id="pen"><option>ペン</option><option>文字</option></select><input type="color" id="color" value="#d62332"><input type="text" id="note" placeholder="文字を入力して位置をタップ"></nav>
 <canvas id="ink"></canvas><nav><button id="apply" class="primary">反映</button><button id="erase">書き込みを消す</button><button id="cancel">閉じる</button></nav></dialog>
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script type="module">
 const $=id=>document.getElementById(id)
-const message=text=>$('status').textContent=text
+function message(text){
+ $('status').textContent=text
+ $('mobileStatus').textContent=document.body.classList.contains('settings')?'':text
+}
 const base='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/'
 let pdfjs
 try{
@@ -64,10 +186,93 @@ try{
 }catch{message('読み込みに失敗しました。通信を確認して再読み込みしてください。');throw Error()}
 const {PDFDocument,degrees}=PDFLib
 let pages=[],past=[],future=[],result,worker
+const compact=matchMedia('(max-width:800px)')
+let scrollYBefore=0
+function showTab(settings){
+ if(!compact.matches)return
+ if(settings&&!document.body.classList.contains('settings'))scrollYBefore=window.scrollY
+ document.body.classList.toggle('settings',settings)
+ $('settingsTab').setAttribute('aria-current',settings?'page':'false')
+ $('pagesTab').setAttribute('aria-current',settings?'false':'page')
+ $('mobileStatus').textContent=''
+ window.scrollTo(0,settings?0:scrollYBefore)
+}
+$('pagesTab').onclick=()=>showTab(false)
+$('settingsTab').onclick=()=>showTab(true)
+$('pick').onclick=()=>$('files').click()
+$('all').onclick=()=>{
+ $('range').value=''
+ reset()
+}
+document.addEventListener('keydown',e=>{
+ if($('editor').open||$('panel').disabled||e.target.matches('input,textarea,select'))return
+ if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())){
+  e.preventDefault()
+  const redo=e.shiftKey||e.key.toLowerCase()==='y'
+  $(redo?'redo':'undo').click()
+ }
+})
+function relocate(from,to){
+ if(from===to||to<0||to>=pages.length)return
+ const next=pages.slice()
+ next.splice(to,0,...next.splice(from,1))
+ change(next)
+ $('pages').children[to].scrollIntoView({block:'nearest'})
+}
+let dragged=null
+function allowMove(row,i){
+ row.draggable=true
+ row.ondragstart=e=>{
+  if($('panel').disabled){e.preventDefault();return}
+  dragged=i
+  e.dataTransfer.setData('text/plain',String(i))
+  e.dataTransfer.effectAllowed='move'
+ }
+ row.ondragover=e=>{
+  if(dragged===null)return
+  e.preventDefault()
+  row.classList.add('over')
+ }
+ row.ondragleave=()=>row.classList.remove('over')
+ row.ondragend=()=>{dragged=null;row.classList.remove('over')}
+ row.ondrop=e=>{
+  if(dragged===null)return
+  e.preventDefault()
+  row.classList.remove('over')
+  const from=dragged
+  dragged=null
+  relocate(from,i)
+ }
+}
+window.addEventListener('dragover',e=>{
+ if(e.dataTransfer.types.includes('Files')){
+  e.preventDefault()
+  $('workspace').classList.add('drag')
+ }
+})
+window.addEventListener('dragleave',e=>{
+ if(!e.relatedTarget)$('workspace').classList.remove('drag')
+})
+window.addEventListener('drop',e=>{
+ e.preventDefault()
+ $('workspace').classList.remove('drag')
+ if($('panel').disabled||$('editor').open||!e.dataTransfer.files.length)return
+ showTab(false)
+ importFiles(Array.from(e.dataTransfer.files))
+})
+const actions={pdf:'PDFを作成',split:'分割してZIPを作成',docx:'Wordに変換',pptx:'PowerPointに変換',png:'PNGに変換',jpeg:'JPEGに変換',ocr:'文字を認識',text:'文字を抽出',images:'画像を抽出',compress:'PDFを圧縮',lock:'パスワードを設定'}
+
 const busy=async task=>{
  $('panel').disabled=true
  try{await task()}catch(e){message(e.message||'処理できませんでした。');console.error(e)}
- finally{$('panel').disabled=false}
+ finally{
+  $('panel').disabled=false
+  if($('status').textContent&&!$('editor').open){
+   const settings=document.body.classList.contains('settings')
+   if(settings&&compact.matches)$('results').scrollIntoView({block:'nearest'})
+   else if(!compact.matches)$('results').closest('aside').scrollTop=$('results').offsetTop
+  }
+ }
 }
 function reset(){
  if(result)URL.revokeObjectURL($('save').href)
@@ -106,6 +311,7 @@ function historyMove(from,to){
 $('undo').onclick=()=>historyMove(past,future)
 $('redo').onclick=()=>historyMove(future,past)
 $('clear').onclick=()=>{
+ if(!confirm('すべてのページと編集履歴を削除しますか？'))return
  pages=[];past=[];future=[]
  for(const id of ['range','password','logo','mark','note'])$(id).value=''
  render()
@@ -137,6 +343,11 @@ function render(){
  reset()
  observer.disconnect()
  $('pages').replaceChildren()
+ $('empty').hidden=!!pages.length
+ $('count').parentElement.hidden=!pages.length
+ $('clear').disabled=!pages.length&&!past.length&&!future.length
+ $('pagesTab').textContent='ページ（'+pages.length+'）'
+ $('range').placeholder=pages.length?'すべて（'+pages.length+'ページ）':'すべてのページ'
  $('count').textContent=pages.length+' ページ　文書情報'
  $('info').replaceChildren()
  for(const src of new Set(pages.map(p=>p.src))){
@@ -147,31 +358,40 @@ function render(){
  $('undo').disabled=!past.length
  $('redo').disabled=!future.length
  $('run').disabled=!pages.length
+ $('noPages').hidden=!!pages.length
  pages.forEach((item,i)=>{
   const row=document.createElement('article')
+  allowMove(row,i)
   const index=document.createElement('b')
   index.textContent=i+1
   const thumb=canvas(80,100)
   thumb.load=async()=>{
    try{
-    const c=await raster(item,100/Math.max(item.w,item.h))
+    const c=await raster(item,180/Math.max(item.w,item.h))
     thumb.width=c.width;thumb.height=c.height
     thumb.getContext('2d').drawImage(c,0,0)
    }catch{thumb.hidden=true}
   }
   observer.observe(thumb)
   const name=document.createElement('span')
-  name.textContent=item.src.name+'　p.'+item.n+'　'+Math.round(item.w*25.4/72)+'×'+Math.round(item.h*25.4/72)+' mm'
+  name.textContent=item.src.name
+  const meta=document.createElement('small')
+  const rotated=(item.src.doc.getPage(item.n-1).getRotation().angle+item.turn)%180
+  const dim=rotated?[item.h,item.w]:[item.w,item.h]
+  meta.textContent='元のページ '+item.n+' ・ '+dim.map(n=>Math.round(n*25.4/72)).join(' × ')+' mm'
+  name.append(meta)
+  thumb.onclick=()=>{if(!$('panel').disabled)busy(()=>edit(item))}
+  const actions=document.createElement('nav')
   row.append(index,thumb,name)
   function button(label,fn,disabled=false){
    const b=document.createElement('button')
-   b.textContent=label;b.onclick=fn;b.disabled=disabled;row.append(b)
+   b.textContent=label;b.onclick=fn;b.disabled=disabled
+   const title={'↑':'前へ移動','↓':'後ろへ移動'}[label]||label
+   b.title=title
+   b.setAttribute('aria-label',(i+1)+'ページ目 '+title)
+   actions.append(b)
   }
-  function move(delta){
-   const next=pages.slice()
-   next.splice(i,1);next.splice(i+delta,0,item)
-   change(next)
-  }
+  function move(delta){relocate(i,i+delta)}
   button('↑',()=>move(-1),i===0)
   button('↓',()=>move(1),i===pages.length-1)
   button('↻ 90°',()=>{
@@ -184,14 +404,15 @@ function render(){
    }
    change(pages.map(p=>p===item?rotated:p))
   })
-  button('表示・書込',()=>busy(()=>edit(item)))
+  button('表示・書き込み',()=>busy(()=>edit(item)))
   button('削除',()=>change(pages.filter(p=>p!==item)))
+  row.append(actions)
   $('pages').append(row)
  })
 }
 $('add').onclick=()=>$('files').click()
-$('files').onchange=()=>busy(async()=>{
- const selected=Array.from($('files').files)
+$('files').onchange=()=>importFiles(Array.from($('files').files))
+function importFiles(selected){return busy(async()=>{
  $('files').value=''
  const added=[]
  for(const file of selected){
@@ -215,7 +436,7 @@ $('files').onchange=()=>busy(async()=>{
   }catch(e){throw Error(file.name+' を開けません。形式・パスワード保護・破損を確認してください。 '+e.message)}
  }
  if(added.length)change(pages.concat(added))
-})
+})}
 async function edit(item){
  const bg=await raster(item,Math.min(2,1500/Math.max(item.w,item.h)),false)
  const layer=canvas(bg.width,bg.height)
@@ -251,6 +472,8 @@ async function edit(item){
   change(pages.map(p=>p===item?{...item,ink:layer}:p))
   $('editor').close()
  }
+ $('note').hidden=$('pen').selectedIndex===0
+ $('pen').onchange=()=>{$('note').hidden=$('pen').selectedIndex===0}
  $('editor').showModal()
 }
 function groups(split){
@@ -550,10 +773,25 @@ async function run(){
  for(const [path,blob] of results)zip.file(path,blob)
  output(await zip.generateAsync({type:'blob'}),name+'.zip')
 }
-$('run').onclick=()=>busy(async()=>{
- for(const input of document.querySelectorAll('input[type=number]'))if(!input.closest('[hidden]')&&(!input.value||!input.reportValidity()))throw Error('数値を確認してください。')
- try{await run()}finally{if(worker){await worker.terminate();worker=null}}
-})
+$('run').onclick=()=>{
+ for(const input of document.querySelectorAll('input[type=number]')){
+  if(input.closest('[hidden]'))continue
+  input.required=true
+  if(!input.checkValidity()){
+   const group=input.closest('details')
+   if(group)group.open=true
+   input.reportValidity()
+   return
+  }
+ }
+ busy(async()=>{
+  $('run').textContent='処理中…'
+  try{await run()}finally{
+   $('run').textContent=actions[$('mode').value]
+   if(worker){await worker.terminate();worker=null}
+  }
+ })
+}
 $('removeLogo').onclick=()=>{$('logo').value='';reset()}
 $('panel').oninput=reset
 function explain(){
@@ -562,6 +800,7 @@ function explain(){
 }
 $('priority').onchange=explain
 function options(){
+ $('run').textContent=actions[$('mode').value]
  explain()
  document.querySelectorAll('[data-for]').forEach(node=>node.hidden=!node.dataset.for.split(' ').includes($('mode').value))
 }
@@ -569,5 +808,5 @@ $('mode').onchange=options
 $('panel').disabled=false
 options()
 render()
-message('PDFまたは画像を追加してください。')
+message('')
 </script></html>
