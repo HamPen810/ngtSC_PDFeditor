@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ngtSC_PDFeditor</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:960px;background:#f4f6fa;color:#162843;font:16px system-ui;padding:16px}h1{font-size:24px}button,input,select,textarea,a{font:inherit;max-width:100%;min-width:0;border:1px solid #c8d2de;border-radius:8px;background:white;color:inherit;padding:10px;min-height:44px}button,a,select{cursor:pointer}button:disabled{opacity:.48}.primary,a{color:white;background:#125aab;border:0;text-decoration:none}main,section{display:grid;gap:12px}section{padding:16px;background:white;border-radius:12px}nav,label,article{display:flex;gap:6px;align-items:center;flex-wrap:wrap}article{border-bottom:1px solid #ddd;padding:8px 0}span{flex:1;min-width:108px;overflow-wrap:anywhere}small,p{color:#52627a;margin:0;overflow-wrap:anywhere}article canvas{width:52px;max-height:80px;object-fit:contain}textarea{width:100%;height:220px}dialog{width:min(95vw,750px);border:0;border-radius:12px}#ink{display:block;max-width:100%;max-height:65vh;touch-action:none;margin:10px auto}input[type=number]{width:86px}input[type=text]{flex:1}fieldset{border:0;padding:0;margin:0;min-width:0}#status{font-weight:bold;color:#164478}[hidden]{display:none!important}button:hover{outline:2px solid #88b7dd}
+</style>
+<h1>ngtSC_PDFeditor</h1>
+<fieldset disabled id="panel"><main>
+<section>
+<input type="file" multiple id="files" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" hidden>
+<nav><button class="primary" id="add">＋ PDF・画像を追加</button><button id="undo">元に戻す</button><button id="redo">やり直す</button><button id="clear">全解除</button></nav>
+<small>PDF・JPEG・PNGを端末内で処理します。機能の読み込みには通信が必要です。</small>
+<details><summary id="count">0 ページ</summary><div id="info"></div></details>
+<div id="pages"></div>
+</section>
+<section>
+<label>処理<select id="mode">
+<option value="pdf">結合・ページ編集・画像をPDFに変換</option>
+<option value="split">分割してZIPに保存</option>
+<option value="text">文字抽出（TXT）</option>
+<option value="ocr">日本語・英語のOCR（TXT）</option>
+<option value="png">PNGに変換</option><option value="jpeg">JPEGに変換</option>
+<option value="images">埋め込み画像を抽出（PNG）</option>
+<option value="compress">画像化して圧縮</option>
+<option value="lock">パスワードを設定</option>
+</select></label>
+<label>対象ページ<input type="text" id="range" placeholder="空欄で全ページ。例 1,3-5"></label>
+<small>画面の左端の番号で指定します。分割では「1-3,4-6」で2ファイル、空欄で1ページずつ出力します。</small>
+<label data-for="png jpeg compress">解像度<select id="dpi"><option>96</option><option selected>150</option><option>300</option></select>dpi</label>
+<label data-for="jpeg compress">JPEG画質<input type="number" id="quality" value="75" min="10" max="100">%</label>
+<p data-for="compress">文字も画像になり、検索できなくなります。元より大きくなる場合があります。</p>
+<p data-for="text images">元ページから抽出します。切り取った範囲外の内容も含みます。</p>
+<p data-for="ocr">初回は認識データの読み込みに時間がかかります。</p>
+<label data-for="lock">パスワード<input type="password" autocomplete="new-password" id="password"></label>
+<details data-for="pdf split lock compress"><summary>余白の切り取り・ページ番号・透かし</summary>
+<p>四辺を同じ割合で切り取ります。PDFの表示範囲を変更するため、元の内容は残ります。</p>
+<label>切り取り<input type="number" min="0" max="45" value="0" id="crop">%</label>
+<label><input type="checkbox" id="numbers">ページ番号　開始<input type="number" value="1" min="0" id="start"></label>
+<label>位置<select id="position"><option>下中央</option><option>右下</option><option>上中央</option></select>サイズ<input id="size" type="number" value="12" min="6" max="72">pt</label>
+<label>透かし<input id="mark" type="text" placeholder="例　配布用"></label>
+<label>画像透かし<input id="logo" type="file" accept="image/png,image/jpeg"></label><button id="removeLogo">画像を外す</button>
+</details>
+<label>保存名<input type="text" id="name" value="ngtSC"></label>
+<button class="primary" id="run">実行</button>
+</section></main></fieldset>
+<section><p role="status" id="status">読み込み中…</p><textarea hidden id="txt" readonly></textarea>
+<nav><a hidden id="save">保存</a><button hidden id="share">共有・ファイルに保存</button><a hidden id="preview" target="_blank" rel="noopener">PDFを開く</a></nav></section>
+<dialog id="editor"><nav><select id="pen"><option>ペン</option><option>文字</option></select><input type="color" id="color" value="#d62332"><input type="text" id="note" placeholder="文字を入力して位置をタップ"></nav>
+<canvas id="ink"></canvas><nav><button id="apply" class="primary">反映</button><button id="erase">書き込みを消す</button><button id="cancel">閉じる</button></nav></dialog>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script type="module">
+const $=id=>document.getElementById(id)
+const message=text=>$('status').textContent=text
+const base='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/'
+let pdfjs
+try{
+ pdfjs=await import(base+'legacy/build/pdf.min.mjs')
+ pdfjs.GlobalWorkerOptions.workerSrc=base+'legacy/build/pdf.worker.min.mjs'
+ if(!window.PDFLib||!window.JSZip)throw Error()
+}catch{message('読み込みに失敗しました。通信を確認して再読み込みしてください。');throw Error()}
+const {PDFDocument,degrees}=PDFLib
+let pages=[],past=[],future=[],result,worker
+const busy=async task=>{
+ $('panel').disabled=true
+ try{await task()}catch(e){message(e.message||'処理できませんでした。');console.error(e)}
+ finally{$('panel').disabled=false}
+}
+function reset(){
+ if(result)URL.revokeObjectURL($('save').href)
+ result=null
+ for(const id of ['save','share','preview','txt'])$(id).hidden=true
+ $('txt').value=''
+ message('')
+}
+function output(blob,name){
+ result=new File([blob],name,{type:blob.type})
+ $('save').href=URL.createObjectURL(result)
+ $('save').download=name
+ $('save').textContent='保存（'+(blob.size/1024).toFixed(1)+' KB）'
+ $('save').hidden=false
+ if(blob.type==='application/pdf'){
+  $('preview').href=$('save').href
+  $('preview').hidden=false
+ }
+ try{$('share').hidden=!navigator.canShare?.({files:[result]})}catch{}
+ message('完了　'+name)
+}
+$('share').onclick=async()=>{try{await navigator.share({files:[result]})}catch(e){if(e.name!=='AbortError')message('保存ボタンをお使いください。')}}
+function change(next){
+ past.push(pages)
+ if(past.length>20)past.shift()
+ future=[]
+ pages=next
+ render()
+}
+function historyMove(from,to){
+ if(!from.length)return
+ to.push(pages)
+ pages=from.pop()
+ render()
+}
+$('undo').onclick=()=>historyMove(past,future)
+$('redo').onclick=()=>historyMove(future,past)
+$('clear').onclick=()=>{
+ pages=[];past=[];future=[]
+ for(const id of ['range','password','logo','mark','note'])$(id).value=''
+ render()
+}
+const canvas=(w,h)=>{
+ const c=document.createElement('canvas')
+ c.width=Math.ceil(w);c.height=Math.ceil(h)
+ return c
+}
+async function raster(item,scale,withInk=true){
+ const page=await item.src.reader.getPage(item.n)
+ const rotation=(page.rotate+item.turn)%360
+ const view=page.getViewport({scale:1,rotation})
+ scale=Math.min(scale,Math.sqrt(12000000/(view.width*view.height)),8192/Math.max(view.width,view.height))
+ const viewport=page.getViewport({scale,rotation})
+ const c=canvas(viewport.width,viewport.height)
+ const ctx=c.getContext('2d')
+ await page.render({canvasContext:ctx,viewport}).promise
+ if(withInk&&item.ink)ctx.drawImage(item.ink,0,0,c.width,c.height)
+ return c
+}
+const observer=new IntersectionObserver(entries=>{
+ for(const entry of entries)if(entry.isIntersecting){
+  observer.unobserve(entry.target)
+  entry.target.load()
+ }
+})
+function render(){
+ reset()
+ observer.disconnect()
+ $('pages').replaceChildren()
+ $('count').textContent=pages.length+' ページ　文書情報'
+ $('info').replaceChildren()
+ for(const src of new Set(pages.map(p=>p.src))){
+  const p=document.createElement('p')
+  p.textContent=src.name+' ・ '+src.doc.getPageCount()+'ページ ・ '+Math.ceil(src.bytes/1024)+' KB ・ '+(src.doc.getAuthor()||'作成者不明')
+  $('info').append(p)
+ }
+ $('undo').disabled=!past.length
+ $('redo').disabled=!future.length
+ $('run').disabled=!pages.length
+ pages.forEach((item,i)=>{
+  const row=document.createElement('article')
+  const index=document.createElement('b')
+  index.textContent=i+1
+  const thumb=canvas(80,100)
+  thumb.load=async()=>{
+   try{
+    const c=await raster(item,100/Math.max(item.w,item.h))
+    thumb.width=c.width;thumb.height=c.height
+    thumb.getContext('2d').drawImage(c,0,0)
+   }catch{thumb.hidden=true}
+  }
+  observer.observe(thumb)
+  const name=document.createElement('span')
+  name.textContent=item.src.name+'　p.'+item.n+'　'+Math.round(item.w*25.4/72)+'×'+Math.round(item.h*25.4/72)+' mm'
+  row.append(index,thumb,name)
+  function button(label,fn,disabled=false){
+   const b=document.createElement('button')
+   b.textContent=label;b.onclick=fn;b.disabled=disabled;row.append(b)
+  }
+  function move(delta){
+   const next=pages.slice()
+   next.splice(i,1);next.splice(i+delta,0,item)
+   change(next)
+  }
+  button('↑',()=>move(-1),i===0)
+  button('↓',()=>move(1),i===pages.length-1)
+  button('↻ 90°',()=>{
+   const rotated={...item,turn:(item.turn+90)%360}
+   if(item.ink){
+    const c=canvas(item.ink.height,item.ink.width)
+    const ctx=c.getContext('2d')
+    ctx.translate(c.width,0);ctx.rotate(Math.PI/2);ctx.drawImage(item.ink,0,0)
+    rotated.ink=c
+   }
+   change(pages.map(p=>p===item?rotated:p))
+  })
+  button('表示・書込',()=>busy(()=>edit(item)))
+  button('削除',()=>change(pages.filter(p=>p!==item)))
+  $('pages').append(row)
+ })
+}
+$('add').onclick=()=>$('files').click()
+$('files').onchange=()=>busy(async()=>{
+ const selected=Array.from($('files').files)
+ $('files').value=''
+ const added=[]
+ for(const file of selected){
+  message(file.name+' を読み込み中…')
+  try{
+   let bytes=new Uint8Array(await file.arrayBuffer())
+   if(file.type.startsWith('image/')||/\.(jpe?g|png)$/i.test(file.name)){
+    const image=await createImageBitmap(file)
+    const c=canvas(image.width,image.height)
+    c.getContext('2d').drawImage(image,0,0)
+    image.close()
+    const doc=await PDFDocument.create()
+    const embedded=await doc.embedPng(c.toDataURL())
+    doc.addPage([c.width*.75,c.height*.75]).drawImage(embedded,{width:c.width*.75,height:c.height*.75})
+    bytes=await doc.save()
+   }
+   const doc=await PDFDocument.load(bytes,{updateMetadata:false})
+   const reader=await pdfjs.getDocument({data:bytes.slice(),cMapUrl:base+'cmaps/',cMapPacked:true,standardFontDataUrl:base+'standard_fonts/',isEvalSupported:false}).promise
+   const src={doc,reader,name:file.name,bytes:file.size}
+   doc.getPages().forEach((page,i)=>added.push({src,n:i+1,w:page.getWidth(),h:page.getHeight(),turn:0}))
+  }catch(e){throw Error(file.name+' を開けません。形式・パスワード保護・破損を確認してください。 '+e.message)}
+ }
+ if(added.length)change(pages.concat(added))
+})
+async function edit(item){
+ const bg=await raster(item,Math.min(2,1500/Math.max(item.w,item.h)),false)
+ const layer=canvas(bg.width,bg.height)
+ const pen=layer.getContext('2d')
+ if(item.ink)pen.drawImage(item.ink,0,0,bg.width,bg.height)
+ const c=$('ink')
+ c.width=bg.width;c.height=bg.height
+ const ctx=c.getContext('2d')
+ function refresh(){ctx.drawImage(bg,0,0);ctx.drawImage(layer,0,0)}
+ refresh()
+ function point(e){
+  const rect=c.getBoundingClientRect()
+  return [(e.clientX-rect.left)*c.width/rect.width,(e.clientY-rect.top)*c.height/rect.height]
+ }
+ c.onpointerdown=e=>{
+  pen.strokeStyle=pen.fillStyle=$('color').value
+  if($('pen').selectedIndex){
+   pen.font=Math.max(12,c.width/30)+'px sans-serif'
+   pen.fillText($('note').value,...point(e))
+   refresh()
+  }else{
+   c.setPointerCapture(e.pointerId)
+   pen.lineWidth=Math.max(2,c.width/300);pen.lineCap='round'
+   pen.beginPath();pen.moveTo(...point(e))
+  }
+ }
+ c.onpointermove=e=>{
+  if(c.hasPointerCapture(e.pointerId)){pen.lineTo(...point(e));pen.stroke();refresh()}
+ }
+ $('erase').onclick=()=>{pen.clearRect(0,0,c.width,c.height);refresh()}
+ $('cancel').onclick=()=>$('editor').close()
+ $('apply').onclick=()=>{
+  change(pages.map(p=>p===item?{...item,ink:layer}:p))
+  $('editor').close()
+ }
+ $('editor').showModal()
+}
+function groups(split){
+ const raw=$('range').value.trim()
+ if(!raw)return split?pages.map(p=>[p]):[pages]
+ return raw.split(/[,、，]/).map(group=>{
+  const match=group.trim().match(/^(\d+)(?:\s*[-–]\s*(\d+))?$/)
+  const a=Number(match?.[1]),b=Number(match?.[2]||a)
+  if(!a||a>b||b>pages.length)throw Error('ページ指定を確認してください。例 1,3-5')
+  return pages.slice(a-1,b)
+ })
+}
+function script(path){
+ return new Promise((resolve,reject)=>{
+  const tag=document.createElement('script')
+  tag.src='https://cdn.jsdelivr.net/npm/'+path
+  tag.onload=resolve
+  tag.onerror=()=>reject(Error('機能の読み込みに失敗しました。通信を確認してください。'))
+  document.head.append(tag)
+ })
+}
+function encode(c,type='png',quality=1){
+ return new Promise((resolve,reject)=>c.toBlob(blob=>blob?resolve(blob):reject(Error('画像を変換できませんでした。解像度を下げてください。')),'image/'+type,quality))
+}
+async function decorate(doc,page,item,i){
+ const box=page.getCropBox()
+ const crop=Number($('crop').value)/100
+ const x=box.x+box.width*crop,y=box.y+box.height*crop
+ const w=box.width*(1-2*crop),h=box.height*(1-2*crop)
+ if(crop)page.setCropBox(x,y,w,h)
+ const angle=(page.getRotation().angle+360)%360
+ const width=angle%180?h:w,height=angle%180?w:h
+ const origin={0:[x,y],90:[x+w,y],180:[x+w,y+h],270:[x,y+h]}[angle]
+ async function overlay(c){
+  const png=await doc.embedPng(await (await encode(c)).arrayBuffer())
+  page.drawImage(png,{x:origin[0],y:origin[1],width,height,rotate:degrees(angle)})
+ }
+ if(item.ink||$('mark').value||$('logo').files.length||$('numbers').checked){
+  const scale=Math.min(2,2200/Math.max(width,height))
+  const c=canvas(width*scale,height*scale)
+  const ctx=c.getContext('2d')
+  if(item.ink){
+   const l=item.ink
+   ctx.drawImage(l,crop*l.width,crop*l.height,l.width*(1-2*crop),l.height*(1-2*crop),0,0,c.width,c.height)
+  }
+  ctx.scale(scale,scale)
+  ctx.textAlign='center'
+  ctx.save()
+  ctx.translate(width/2,height/2);ctx.globalAlpha=.25
+  if($('logo').files.length){
+   const pic=await createImageBitmap($('logo').files[0])
+   const k=.55*Math.min(width/pic.width,height/pic.height)
+   ctx.drawImage(pic,-pic.width*k/2,-pic.height*k/2,pic.width*k,pic.height*k);pic.close()
+  }
+  ctx.rotate(-Math.PI/6)
+  ctx.font='bold '+width/9+'px sans-serif'
+  ctx.fillText($('mark').value,0,0,width*.85)
+  ctx.restore()
+  if($('numbers').checked){
+   const pos=$('position').selectedIndex
+   const size=Number($('size').value)
+   ctx.font=size+'px sans-serif'
+   if(pos===1)ctx.textAlign='right'
+   ctx.fillText(String(Number($('start').value)+i),pos===1?width-12:width/2,pos===2?size+8:height-10)
+  }
+  await overlay(c)
+ }
+}
+async function makePDF(items,mode){
+ const out=await PDFDocument.create()
+ const imported=new Map()
+ for(let i=0;i<items.length;i++){
+  const item=items[i]
+  let page
+  if(mode==='compress'){
+   const c=await raster(item,Number($('dpi').value)/72,false)
+   const jpg=await out.embedJpg(await (await encode(c,'jpeg',Number($('quality').value)/100)).arrayBuffer())
+   const original=await item.src.reader.getPage(item.n)
+   const view=original.getViewport({scale:1,rotation:original.rotate+item.turn})
+   page=out.addPage([view.width,view.height])
+   page.drawImage(jpg,{width:view.width,height:view.height})
+  }else{
+   if(!imported.has(item.src)){
+    const indexes=items.filter(p=>p.src===item.src).map(p=>p.n-1)
+    imported.set(item.src,(await out.copyPages(item.src.doc,indexes)).reverse())
+   }
+   page=out.addPage(imported.get(item.src).pop())
+   page.setRotation(degrees((page.getRotation().angle+item.turn)%360))
+  }
+  await decorate(out,page,item,i)
+ }
+ let bytes=await out.save({useObjectStreams:mode!=='lock'})
+ if(mode==='lock'){
+  if(!$('password').value)throw Error('パスワードを入力してください。')
+  if(!window.PDFEncrypt)await script('@pdfsmaller/pdf-encrypt@1.2.0/dist/pdf-encrypt.umd.js')
+  bytes=await PDFEncrypt.encryptPDF(bytes,$('password').value)
+ }
+ return new Blob([bytes],{type:'application/pdf'})
+}
+async function extractImages(item,results,prefix){
+ const page=await item.src.reader.getPage(item.n)
+ const ops=await page.getOperatorList()
+ const {OPS}=pdfjs
+ for(let i=0;i<ops.fnArray.length;i++){
+  const op=ops.fnArray[i]
+  if(![OPS.paintImageXObject,OPS.paintInlineImageXObject,OPS.paintImageXObjectRepeat].includes(op))continue
+  const arg=ops.argsArray[i][0]
+  const image=typeof arg==='string'?await new Promise(resolve=>(arg.startsWith('g_')?page.commonObjs:page.objs).get(arg,resolve)):arg
+  if(!image)continue
+  const c=canvas(image.width,image.height)
+  const ctx=c.getContext('2d')
+  if(image.bitmap)ctx.drawImage(image.bitmap,0,0)
+  else{
+   const data=ctx.createImageData(c.width,c.height)
+   const bytes=image.data
+   for(let n=0;n<c.width*c.height;n++){
+    const offset=4*n
+    if(image.kind===1){
+     const k=Math.floor(n/c.width)*Math.ceil(c.width/8)+Math.floor(n%c.width/8)
+     data.data.fill(bytes[k]&(128>>(n%c.width%8))?255:0,offset,offset+3)
+    }else{
+     const start=n*(image.kind===3?4:3)
+     data.data.set(bytes.subarray(start,start+3),offset)
+    }
+    data.data[offset+3]=image.kind===3?bytes[offset+3]:255
+   }
+   ctx.putImageData(data,0,0)
+  }
+  results.push([prefix+'_'+i+'.png',await encode(c)])
+ }
+}
+async function textFor(item,mode){
+ if(mode==='ocr'){
+  if(!window.Tesseract)await script('tesseract.js@6.0.1/dist/tesseract.min.js')
+  worker??=await startOCR()
+  return (await worker.recognize(await raster(item,2.5))).data.text
+ }
+ async function startOCR(){
+  let timer
+  const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('OCRの読み込みがタイムアウトしました。通信を確認してください。')),90000)})
+  const loading=Tesseract.createWorker(['jpn','eng'],1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.1.2',errorHandler:err=>console.error(err)})
+  try{return await Promise.race([loading,timeout])}finally{clearTimeout(timer)}
+ }
+ const page=await item.src.reader.getPage(item.n)
+ const content=await page.getTextContent()
+ return content.items.map(t=>(t.str||'')+(t.hasEOL?'\n':'')).join('')
+}
+async function run(){
+ reset()
+ const mode=$('mode').value
+ const range=groups(mode==='split')
+ const items=range.flat()
+ const name=$('name').value.trim().replace(/[\\/:*?"<>|]/g,'_').replace(/\.(pdf|txt|zip|png|jpg)$/i,'')||'ngtSC'
+ const results=[],texts=[]
+ message('処理中…')
+ if(['pdf','lock','compress'].includes(mode))return output(await makePDF(items,mode),name+'.pdf')
+ const jobs=mode==='split'?range:items
+ for(const [i,item] of jobs.entries()){
+  message((i+1)+' / '+jobs.length+' 処理中…')
+  const prefix=name+'_'+String(i+1).padStart(3,'0')
+  if(mode==='split')results.push([prefix+'.pdf',await makePDF(item,mode)])
+  else if(mode==='text'||mode==='ocr')texts.push(await textFor(item,mode))
+  else if(mode==='images')await extractImages(item,results,prefix)
+  else{
+   const c=await raster(item,Number($('dpi').value)/72)
+   results.push([prefix+'.'+mode,await encode(c,mode,Number($('quality').value)/100)])
+  }
+ }
+ if(texts.length){
+  const text=texts.join('\n\n')
+  if(!text.trim())throw Error(mode==='text'?'文字が見つかりません。OCRをお試しください。':'文字を認識できませんでした。')
+  $('txt').value=text;$('txt').hidden=false
+  return output(new Blob(['\uFEFF',text],{type:'text/plain'}),name+'.txt')
+ }
+ if(!results.length)throw Error('抽出できる画像がありません。')
+ if(results.length===1&&mode!=='split')return output(results[0][1],results[0][0])
+ const zip=new JSZip()
+ for(const [path,blob] of results)zip.file(path,blob)
+ output(await zip.generateAsync({type:'blob'}),name+'.zip')
+}
+$('run').onclick=()=>busy(async()=>{
+ for(const input of document.querySelectorAll('input[type=number]'))if(!input.closest('[hidden]')&&(!input.value||!input.reportValidity()))throw Error('数値を確認してください。')
+ try{await run()}finally{if(worker){await worker.terminate();worker=null}}
+})
+$('removeLogo').onclick=()=>{$('logo').value='';reset()}
+$('panel').oninput=reset
+function options(){
+ document.querySelectorAll('[data-for]').forEach(node=>node.hidden=!node.dataset.for.split(' ').includes($('mode').value))
+}
+$('mode').onchange=options
+$('panel').disabled=false
+options()
+render()
+message('PDFまたは画像を追加してください。')
+</script></html>
